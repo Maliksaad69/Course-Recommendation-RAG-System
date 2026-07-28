@@ -1,0 +1,31 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# Database / Storage
+qdrant_db/
+backend/qdrant_db/
+
+# Datasets / Large archives
+Course_Recommendation_System_RAG.pdf
+CourseReviewDataset/
+CourseReviewDataset.rar
+
+# Node / Frontend
+node_modules/
+frontend/chatbot/node_modules/
+dist/
+build/
+.oxlintcache
+
+# System
+.DS_Store
