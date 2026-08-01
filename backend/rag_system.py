@@ -1,50 +1,65 @@
-import os
-import json
+import logging
 import re
+import json
 from typing import List, Dict, Any, Optional
-from dotenv import load_dotenv
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
-from fastembed import TextEmbedding
-from mistralai.client import Mistral
-from groq import Groq
+from providers import (
+    BaseVectorStore,
+    BaseEmbeddingProvider,
+    BaseLLMProvider,
+    QdrantVectorStore,
+    FastEmbedProvider,
+    GroqLLMProvider,
+    MistralLLMProvider,
+    FakeVectorStore,
+    FakeEmbeddingProvider,
+    FakeLLMProvider,
+)
+from config import settings
 
-# Load environment variables
-load_dotenv()
+logger = logging.getLogger("rag_system")
 
 class CourseRAGSystem:
-    def __init__(self, qdrant_path: Optional[str] = None, qdrant_url: Optional[str] = None, collection_name: str = "course_catalog"):
-        # Default to port 6333 server if neither path nor URL is specified
-        if qdrant_path is None and qdrant_url is None:
-            qdrant_url = "http://localhost:6333"
-            
-        self.qdrant_path = qdrant_path
-        self.qdrant_url = qdrant_url
+    def __init__(
+        self,
+        vector_store: Optional[BaseVectorStore] = None,
+        embed_provider: Optional[BaseEmbeddingProvider] = None,
+        llm_providers: Optional[Dict[str, BaseLLMProvider]] = None,
+        collection_name: str = settings.COLLECTION_NAME,
+        lazy_init: bool = False,
+    ):
         self.collection_name = collection_name
-        
-        # Initialize clients
-        print("Initializing Qdrant Client...")
-        if qdrant_url:
-            qdrant_api_key = os.getenv("QDRANT_API_KEY")
-            if qdrant_api_key:
-                print(f"Connecting to Qdrant server at {qdrant_url} with API key...")
-            else:
-                print(f"Connecting to Qdrant server at {qdrant_url}...")
-            self.qdrant_client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key)
+        self.lazy_init = lazy_init
+
+        # Injected or default vector store
+        if vector_store:
+            self.vector_store = vector_store
+        elif not lazy_init:
+            self.vector_store = QdrantVectorStore(
+                url=settings.QDRANT_URL,
+                path=settings.QDRANT_PATH,
+                api_key=settings.QDRANT_API_KEY,
+            )
         else:
-            print(f"Using local Qdrant database storage at {qdrant_path}...")
-            self.qdrant_client = QdrantClient(path=qdrant_path)
-        
-        print("Initializing FastEmbed TextEmbedding Model (BAAI/bge-small-en-v1.5)...")
-        self.embed_model = TextEmbedding()
-        self.vector_size = 384  # bge-small-en-v1.5 embedding size
-        
-        # Initialize LLM keys/clients
-        self.mistral_key = os.getenv("MISTRAL_API_KEY")
-        self.groq_key = os.getenv("GROQ_API_KEY")
-        
-        self.mistral_client = Mistral(api_key=self.mistral_key) if self.mistral_key else None
-        self.groq_client = Groq(api_key=self.groq_key) if self.groq_key else None
+            self.vector_store = None
+
+        # Injected or default embedding provider
+        if embed_provider:
+            self.embed_provider = embed_provider
+        elif not lazy_init:
+            self.embed_provider = FastEmbedProvider()
+        else:
+            self.embed_provider = None
+
+        # Injected or default LLM providers
+        if llm_providers:
+            self.llm_providers = llm_providers
+        elif not lazy_init:
+            self.llm_providers = {
+                "mistral": MistralLLMProvider(api_key=settings.MISTRAL_API_KEY),
+                "groq": GroqLLMProvider(api_key=settings.GROQ_API_KEY),
+            }
+        else:
+            self.llm_providers = {}
 
     def clean_string(self, s: str) -> str:
         if not s:
@@ -52,11 +67,7 @@ class CourseRAGSystem:
         return re.sub(r'[^a-z0-9]', '', str(s).lower())
 
     def _match_reviews_to_courses(self, courses: List[Dict], reviews: List[Dict]) -> List[Dict]:
-        """
-        Matches reviews to official courses from courses.json.
-        Returns reviews with an updated/resolved course code and official course name.
-        """
-        print("Matching reviews to course catalog...")
+        logger.info("Matching reviews to course catalog...")
         course_by_code = {}
         course_by_name = {}
         all_codes_cleaned = []
@@ -91,7 +102,7 @@ class CourseRAGSystem:
                 if ccode in course_by_code:
                     resolved_course = course_by_code[ccode]
                     
-            # 2. Substring/token match for codes (e.g. "pol246" inside "hist243&pol246")
+            # 2. Substring/token match
             if not resolved_course and code:
                 ccode = self.clean_string(code)
                 for clean_c, orig_c, c_obj in all_codes_cleaned:
@@ -128,7 +139,6 @@ class CourseRAGSystem:
                         resolved_course = c_obj
                         break
 
-            # Create a copy and enrich it
             r_copy = r.copy()
             if resolved_course:
                 resolved_info = resolved_course.get("course", {})
@@ -141,17 +151,15 @@ class CourseRAGSystem:
             
             processed_reviews.append(r_copy)
 
-        print(f"Successfully matched {resolved_count}/{len(reviews)} reviews to courses in catalog ({resolved_count/len(reviews)*100:.2f}%)")
+        match_pct = (resolved_count / len(reviews) * 100) if reviews else 0
+        logger.info(f"Successfully matched {resolved_count}/{len(reviews)} reviews to courses in catalog ({match_pct:.2f}%)")
         return processed_reviews
 
     def _generate_chunks(self, courses: List[Dict], reviews: List[Dict]) -> List[Dict[str, Any]]:
-        """
-        Creates semantic chunks with structured text layouts and builds point payloads.
-        """
-        print("Generating chunks for course catalog and reviews...")
+        logger.info("Generating semantic chunks for courses and reviews...")
         chunks = []
 
-        # 1. Chunk Courses
+        # Chunk Courses
         for c in courses:
             info = c.get("course", {}) or {}
             code = info.get("code", "N/A")
@@ -161,7 +169,6 @@ class CourseRAGSystem:
             year = info.get("year", "N/A")
             credits = info.get("credits", "N/A")
 
-            # Overview Chunk
             prereqs = c.get("prerequisites", []) or []
             prereq_str = ", ".join(prereqs) if prereqs else "None"
             desc = c.get("description", "No description available.")
@@ -201,7 +208,6 @@ Learning Outcomes:
                 }
             })
 
-            # Grading & Policies Chunk
             grading = c.get("grading", []) or []
             grading_str = "\n".join(f"- {g.get('component')}: {g.get('percentage')}%" for g in grading) if grading else "None"
             
@@ -247,7 +253,6 @@ Policies:
                 }
             })
 
-            # Topics Chunk
             topics = c.get("topics", []) or []
             topics_list = []
             for t in topics:
@@ -283,7 +288,6 @@ Weekly Schedule & Topics:
                 }
             })
 
-            # Textbooks Chunk
             textbooks = c.get("textbooks", []) or []
             tb_list = []
             for tb in textbooks:
@@ -319,7 +323,7 @@ Required & Recommended Textbooks:
                 }
             })
 
-        # 2. Chunk Reviews
+        # Chunk Reviews
         for r in reviews:
             course_code = r.get("resolved_course_code", "UNKNOWN")
             course_name = r.get("resolved_course_name", "UNKNOWN")
@@ -332,13 +336,12 @@ Required & Recommended Textbooks:
             source_info = r.get("source", {}) or {}
             source_file = source_info.get("filename", "N/A")
             
-            # Try to extract difficulty rating if present in review text (e.g. "Course difficulty was a 3")
             difficulty = None
             diff_match = re.search(r'difficulty\s+(?:was\s+a\s+|is\s+|was\s+)?(\d+)', review_text, re.IGNORECASE)
             if diff_match:
                 try:
                     difficulty = int(diff_match.group(1))
-                except:
+                except Exception:
                     pass
 
             formatted_review = f"""STUDENT COURSE REVIEW
@@ -371,10 +374,9 @@ Student Feedback & Review:
         return chunks
 
     def ingest_all(self, courses_json_path: str, reviews_json_path: str):
-        """
-        Full ingestion pipeline: match, chunk, embed, and index.
-        """
-        # Load JSON datasets
+        if not self.vector_store or not self.embed_provider:
+            raise ValueError("Vector store or Embedding provider not initialized.")
+
         with open(courses_json_path, 'r', encoding='utf-8') as f:
             courses_data = json.load(f)
         with open(reviews_json_path, 'r', encoding='utf-8') as f:
@@ -383,144 +385,93 @@ Student Feedback & Review:
         courses = courses_data.get("courses", [])
         raw_reviews = reviews_data.get("reviews", [])
 
-        # Match reviews to courses
         processed_reviews = self._match_reviews_to_courses(courses, raw_reviews)
-
-        # Generate chunks
         chunks = self._generate_chunks(courses, processed_reviews)
-        print(f"Total chunks generated: {len(chunks)}")
+        logger.info(f"Total chunks generated: {len(chunks)}")
 
-        # Initialize Qdrant collection
-        print(f"Initializing Qdrant collection: '{self.collection_name}'...")
-        if self.qdrant_client.collection_exists(self.collection_name):
-            print(f"Collection '{self.collection_name}' already exists. Deleting and recreating...")
-            self.qdrant_client.delete_collection(self.collection_name)
+        if self.vector_store.collection_exists(self.collection_name):
+            logger.info(f"Collection '{self.collection_name}' already exists. Recreating...")
+            self.vector_store.delete_collection(self.collection_name)
 
-        self.qdrant_client.create_collection(
-            collection_name=self.collection_name,
-            vectors_config=VectorParams(size=self.vector_size, distance=Distance.COSINE)
-        )
+        self.vector_store.create_collection(self.collection_name, self.embed_provider.vector_size)
 
-        # Generate embeddings and upload in batches
-        print("Generating embeddings & uploading to Qdrant (in batches)...")
         texts_to_embed = [chunk["text"] for chunk in chunks]
-        
-        # FastEmbed embed returns an iterator of np.ndarrays
-        embeddings_iter = self.embed_model.embed(texts_to_embed)
-        embeddings = list(embeddings_iter)
+        embeddings = self.embed_provider.embed(texts_to_embed)
 
         points = []
         for idx, (chunk, vector) in enumerate(zip(chunks, embeddings)):
             payload = chunk["payload"]
-            payload["text"] = chunk["text"] # Store text inside payload for retrieval
-            
-            point = PointStruct(
-                id=idx,
-                vector=vector.tolist(),
-                payload=payload
-            )
-            points.append(point)
+            payload["text"] = chunk["text"]
+            points.append({
+                "id": idx,
+                "vector": vector,
+                "payload": payload
+            })
 
-        # Batch upload to Qdrant
         batch_size = 100
         for i in range(0, len(points), batch_size):
             batch = points[i:i+batch_size]
-            self.qdrant_client.upsert(
-                collection_name=self.collection_name,
-                points=batch
-            )
-            print(f"Uploaded points {i} to {min(i+batch_size, len(points))}...")
+            self.vector_store.upsert_points(self.collection_name, batch)
+            logger.info(f"Uploaded points {i} to {min(i+batch_size, len(points))}...")
 
-        print("Ingestion complete! Vector database is fully seeded.")
+        logger.info("Ingestion complete! Vector database is fully seeded.")
 
     def search(self, query: str, limit: int = 5, item_type: Optional[str] = None, course_code: Optional[str] = None) -> List[Dict[str, Any]]:
-        """
-        Performs semantic vector search with optional payload filters.
-        """
-        # Embed the query
-        query_vector = list(self.embed_model.embed([query]))[0].tolist()
-
-        # Build Qdrant filter if filters are provided
-        qdrant_filter = None
-        filter_conditions = []
-
-        if item_type:
-            filter_conditions.append(
-                FieldCondition(
-                    key="type",
-                    match=MatchValue(value=item_type)
-                )
-            )
+        if not self.vector_store or not self.embed_provider:
+            logger.warning("Vector store or embedding provider not initialized.")
+            return []
         
-        if course_code:
-            # Match course code case-insensitively/cleaned or direct
-            filter_conditions.append(
-                FieldCondition(
-                    key="course_code",
-                    match=MatchValue(value=course_code)
-                )
-            )
+        query_vectors = self.embed_provider.embed([query])
+        query_vector = query_vectors[0]
 
-        if filter_conditions:
-            qdrant_filter = Filter(must=filter_conditions)
-
-        # Execute Search
-        search_results = self.qdrant_client.query_points(
+        return self.vector_store.query(
             collection_name=self.collection_name,
-            query=query_vector,
-            query_filter=qdrant_filter,
-            limit=limit
+            query_vector=query_vector,
+            limit=limit,
+            item_type=item_type,
+            course_code=course_code
         )
 
-        # Format results
-        formatted_results = []
-        for res in search_results.points:
-            formatted_results.append({
-                "score": res.score,
-                "payload": res.payload,
-                "text": res.payload.get("text", "")
-            })
-        return formatted_results
-
     def answer_question(self, query: str, limit: int = 6, provider: str = "auto", model: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Retrieves context and generates an LLM completion using Mistral or Groq.
-        """
-        # 1. Search vector DB for context
-        # Check if the query specifically mentions course codes to apply heuristic booster or filter,
-        # otherwise do a standard dense vector search.
+        if not query or not query.strip():
+            raise ValueError("Query string cannot be empty.")
+
         retrieved = self.search(query, limit=limit)
-        
-        # 2. Prepare Context
+
         context_str = ""
         for idx, item in enumerate(retrieved):
             payload = item["payload"]
             score = item["score"]
-            c_type = payload.get("type", "unknown").upper()
+            c_type = str(payload.get("type", "unknown")).upper()
             c_code = payload.get("course_code", "N/A")
             c_name = payload.get("course_name", "N/A")
             
             context_str += f"\n--- Context Block {idx+1} [Type: {c_type} | Course: {c_code} - {c_name} | Match Score: {score:.4f}] ---\n"
             context_str += item["text"] + "\n"
 
-        # 3. Determine LLM client to use
-        selected_provider = provider.lower()
-        if selected_provider == "auto":
-            if self.mistral_client:
-                selected_provider = "mistral"
-            elif self.groq_client:
-                selected_provider = "groq"
+        # Determine LLM Provider
+        selected_provider_name = provider.lower()
+        if selected_provider_name == "auto":
+            # Prefer mistral if available, else groq, else check all providers
+            if "mistral" in self.llm_providers and self.llm_providers["mistral"].is_available():
+                selected_provider_name = "mistral"
+            elif "groq" in self.llm_providers and self.llm_providers["groq"].is_available():
+                selected_provider_name = "groq"
             else:
-                raise ValueError("No LLM API keys found. Please set MISTRAL_API_KEY or GROQ_API_KEY in .env")
+                # Pick any available provider
+                available = [name for name, p in self.llm_providers.items() if p.is_available()]
+                if available:
+                    selected_provider_name = available[0]
+                else:
+                    raise ValueError("No active LLM providers available. Please set GROQ_API_KEY or MISTRAL_API_KEY.")
 
-        # Set default models
-        if not model:
-            if selected_provider == "mistral":
-                model = "codestral-2508"  # or open-mixtral-8x22b
-            else: # groq
-                model = "llama3-70b-8192" # or mixtral-8x7b-32768, llama3-8b-8192
+        if selected_provider_name not in self.llm_providers:
+            raise ValueError(f"LLM provider '{selected_provider_name}' is not configured.")
 
-        # 4. Construct LLM Prompts
+        active_provider = self.llm_providers[selected_provider_name]
+        if not active_provider.is_available():
+            raise ValueError(f"Provider '{selected_provider_name}' is configured but unavailable (missing API keys).")
+
         system_prompt = (
             "You are Antigravity RAG, an advanced AI Course Advisor. Your job is to answer questions about "
             "university courses and student reviews based ONLY on the provided context blocks. Do not make up facts.\n"
@@ -536,50 +487,12 @@ Use the following retrieved context blocks from the syllabus catalog and student
 
 Please generate a comprehensive, accurate, and structured response addressing the user's question:"""
 
-        # 5. Call LLM
-        print(f"Generating answer using {selected_provider.upper()} (Model: {model})...")
-        answer_text = ""
-        
-        try:
-            if selected_provider == "mistral":
-                if not self.mistral_client:
-                    raise ValueError("Mistral Client is not initialized. Make sure MISTRAL_API_KEY is in .env")
-                
-                chat_completion = self.mistral_client.chat.complete(
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    model=model,
-                    temperature=0.2,
-                    max_tokens=2048,
-                )
-                answer_text = chat_completion.choices[0].message.content
-                
-            elif selected_provider == "groq":
-                if not self.groq_client:
-                    raise ValueError("Groq Client is not initialized. Make sure GROQ_API_KEY is in .env")
-                
-                chat_completion = self.groq_client.chat.completions.create(
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    model=model,
-                    temperature=0.2,
-                    max_tokens=2048,
-                )
-                answer_text = chat_completion.choices[0].message.content
-            else:
-                raise ValueError(f"Unsupported LLM provider: {selected_provider}")
-                
-        except Exception as e:
-            print(f"Error during LLM generation: {e}")
-            answer_text = f"An error occurred while generating the response: {str(e)}\n\nHere is the retrieved context:\n{context_str}"
+        logger.info(f"Generating LLM response using {active_provider.name}...")
+        answer_text = active_provider.generate(system_prompt, user_prompt, model=model)
 
         return {
             "answer": answer_text,
             "retrieved_chunks": retrieved,
-            "provider": selected_provider,
-            "model": model
+            "provider": active_provider.name,
+            "model": model or "default"
         }
