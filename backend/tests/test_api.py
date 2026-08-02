@@ -1,0 +1,56 @@
+def test_get_courses(test_client):
+    response = test_client.get("/courses")
+    assert response.status_code == 200
+    courses = response.json()
+    assert isinstance(courses, list)
+    if len(courses) > 0:
+        c = courses[0]
+        assert "code" in c
+        assert "name" in c
+
+def test_get_course_detail_valid(test_client):
+    response = test_client.get("/courses")
+    courses = response.json()
+    if courses:
+        code = courses[0]["code"]
+        detail_res = test_client.get(f"/courses/{code}")
+        assert detail_res.status_code == 200
+        detail = detail_res.json()
+        assert "course" in detail
+        assert "reviews" in detail
+
+def test_get_course_detail_invalid(test_client):
+    response = test_client.get("/courses/INVALID_CODE_999")
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+
+def test_post_query_success(test_client):
+    payload = {
+        "query": "What are the prerequisites for machine learning?",
+        "limit": 3,
+        "provider": "auto"
+    }
+    response = test_client.post("/query", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+    assert "answer" in data
+    assert "retrieved_chunks" in data
+    assert data["provider"] in ["groq", "mistral"]
+
+def test_post_query_empty_string(test_client):
+    payload = {"query": "   "}
+    response = test_client.post("/query", json=payload)
+    assert response.status_code == 400
+
+def test_post_query_invalid_provider(test_client):
+    payload = {"query": "Tell me about CS101", "provider": "nonexistent_llm"}
+    response = test_client.post("/query", json=payload)
+    assert response.status_code == 400
+
+def test_get_stats(test_client):
+    response = test_client.get("/stats")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "online"
+    assert "total_courses" in data
+    assert "total_reviews" in data
