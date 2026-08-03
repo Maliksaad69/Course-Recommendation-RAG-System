@@ -3,6 +3,8 @@ import { marked } from 'marked';
 import { Send, Bot, User, Sparkles, Layers, ChevronDown, ChevronUp, RefreshCw, Trash2, HelpCircle, BookOpen, ExternalLink, Zap } from 'lucide-react';
 import CourseDetailModal from './CourseDetailModal';
 
+import { API_BASE_URL } from '../config';
+
 // Configure marked options
 marked.setOptions({
   gfm: true,
@@ -75,7 +77,7 @@ const ChatInterface = ({ selectedProvider, setSelectedProvider }) => {
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:8000/query', {
+      const response = await fetch(`${API_BASE_URL}/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
