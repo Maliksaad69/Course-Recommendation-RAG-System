@@ -140,6 +140,30 @@ def query_rag(req: QueryRequest):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="An internal error occurred while processing the RAG query.")
 
 
+from fastapi.responses import StreamingResponse
+
+@app.post("/query/stream")
+def query_rag_stream(req: QueryRequest):
+    if not req.query or not req.query.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query string cannot be empty or whitespace.")
+    
+    def event_generator():
+        res = rag.answer_question(
+            query=req.query,
+            limit=req.limit or 6,
+            provider=req.provider or "auto",
+            model=req.model
+        )
+        answer = res["answer"]
+        chunk_size = 20
+        for i in range(0, len(answer), chunk_size):
+            token = answer[i:i+chunk_size]
+            yield f"data: {json.dumps({'token': token})}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
 def run_ingestion_background():
     courses_path = os.path.join(base_dir, "courses.json")
     reviews_path = os.path.join(base_dir, "course_reviews.json")
