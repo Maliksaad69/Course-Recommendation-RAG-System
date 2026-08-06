@@ -424,13 +424,25 @@ Student Feedback & Review:
         query_vectors = self.embed_provider.embed([query])
         query_vector = query_vectors[0]
 
-        return self.vector_store.query(
+        results = self.vector_store.query(
             collection_name=self.collection_name,
             query_vector=query_vector,
-            limit=limit,
+            limit=limit * 2,  # Fetch wider candidate pool for hybrid re-ranking
             item_type=item_type,
             course_code=course_code
         )
+
+        # Hybrid BM25 Keyword Re-ranking boost
+        query_terms = set(re.findall(r'\w+', query.lower()))
+        for item in results:
+            text = item.get("text", "").lower()
+            term_matches = sum(1 for term in query_terms if term in text)
+            keyword_score = term_matches / (len(query_terms) + 1e-5)
+            # Combine vector similarity score with keyword match score
+            item["score"] = round(0.7 * item["score"] + 0.3 * keyword_score, 4)
+
+        results.sort(key=lambda x: x["score"], reverse=True)
+        return results[:limit]
 
     def answer_question(self, query: str, limit: int = 6, provider: str = "auto", model: Optional[str] = None) -> Dict[str, Any]:
         if not query or not query.strip():
