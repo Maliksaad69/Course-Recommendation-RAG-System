@@ -18,12 +18,18 @@ from providers import (
     FakeLLMProvider,
 )
 
-# Configure Logging
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+import structlog
+
+# Configure Structlog JSON Logging
+structlog.configure(
+    processors=[
+        structlog.processors.TimeStamper(fmt="iso"),
+        structlog.stdlib.add_log_level,
+        structlog.processors.JSONRenderer()
+    ],
+    logger_factory=structlog.PrintLoggerFactory(),
 )
-logger = logging.getLogger("rag_api")
+logger = structlog.get_logger("rag_api")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
