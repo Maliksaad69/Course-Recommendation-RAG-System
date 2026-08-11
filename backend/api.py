@@ -147,6 +147,9 @@ def get_health():
     )
 
 
+query_cache: Dict[str, QueryResponse] = {}
+
+
 @app.post("/query", response_model=QueryResponse)
 def query_rag(req: QueryRequest):
     if not req.query or not req.query.strip():
@@ -154,16 +157,23 @@ def query_rag(req: QueryRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Query string cannot be empty or whitespace.",
         )
+    cache_key = f"{req.query.strip()}:{req.limit}:{req.provider}:{req.model}"
+    if cache_key in query_cache:
+        logger.info("Serving query response from memory cache", cache_key=cache_key)
+        return query_cache[cache_key]
+
     try:
         res = rag.answer_question(
             query=req.query, limit=req.limit or 6, provider=req.provider or "auto", model=req.model
         )
-        return QueryResponse(
+        response_data = QueryResponse(
             answer=res["answer"],
             provider=res["provider"],
             model=res["model"],
             retrieved_chunks=res["retrieved_chunks"],
         )
+        query_cache[cache_key] = response_data
+        return response_data
     except ValueError as ve:
         logger.warning(f"Bad request in /query: {ve}")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -205,6 +215,8 @@ def run_ingestion_background():
     reviews_path = os.path.join(base_dir, "course_reviews.json")
     try:
         rag.ingest_all(courses_path, reviews_path)
+        query_cache.clear()
+        logger.info("Cleared RAG query cache post-ingestion.")
     except Exception as e:
         logger.exception(f"Background ingestion failed: {e}")
 

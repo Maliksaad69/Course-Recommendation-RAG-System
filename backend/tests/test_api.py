@@ -60,3 +60,13 @@ def test_get_stats(test_client):
     assert data["status"] == "online"
     assert "total_courses" in data
     assert "total_reviews" in data
+
+
+def test_post_query_caching(test_client):
+    payload = {"query": "Tell me about course workload", "limit": 2, "provider": "groq"}
+    res1 = test_client.post("/query", json=payload)
+    assert res1.status_code == 200
+
+    res2 = test_client.post("/query", json=payload)
+    assert res2.status_code == 200
+    assert res1.json() == res2.json()
