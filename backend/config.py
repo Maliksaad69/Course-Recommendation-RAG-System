@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     MISTRAL_API_KEY: Optional[str] = None
     PINECONE_API_KEY: Optional[str] = None
 
+    # Error Tracking & Telemetry
+    SENTRY_DSN: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"),
         env_file_encoding="utf-8",
