@@ -66,6 +66,28 @@ class CourseRAGSystem:
             return ""
         return re.sub(r"[^a-z0-9]", "", str(s).lower())
 
+    def _match_candidate_key(
+        self,
+        key: str,
+        course_by_code: Dict[str, Dict],
+        course_by_name: Dict[str, Dict],
+        all_codes_cleaned: List[tuple],
+    ) -> Optional[Dict]:
+        """Tries exact code, token substring code, exact name, and substring name matching for a single cleaned key."""
+        if not key:
+            return None
+        if key in course_by_code:
+            return course_by_code[key]
+        for clean_c, _, c_obj in all_codes_cleaned:
+            if key in clean_c or clean_c in key:
+                return c_obj
+        if key in course_by_name:
+            return course_by_name[key]
+        for course_clean_name, c_obj in course_by_name.items():
+            if key in course_clean_name or course_clean_name in key:
+                return c_obj
+        return None
+
     def _resolve_single_course(
         self,
         code: Optional[str],
@@ -76,39 +98,29 @@ class CourseRAGSystem:
         all_codes_cleaned: List[tuple],
     ) -> Optional[Dict]:
         """Helper to resolve a single review to a course object using tiered matching logic."""
-        ccode = self.clean_string(code) if code else ""
-        cname = self.clean_string(name) if name else ""
+        # 1. Code match
+        if code:
+            res = self._match_candidate_key(
+                self.clean_string(code), course_by_code, course_by_name, all_codes_cleaned
+            )
+            if res:
+                return res
 
-        # 1. Direct code match
-        if ccode and ccode in course_by_code:
-            return course_by_code[ccode]
+        # 2. Name match
+        if name:
+            res = self._match_candidate_key(
+                self.clean_string(name), course_by_code, course_by_name, all_codes_cleaned
+            )
+            if res:
+                return res
 
-        # 2. Substring/token code match
-        if ccode:
-            for clean_c, _, c_obj in all_codes_cleaned:
-                if ccode in clean_c or clean_c in ccode:
-                    return c_obj
-
-        # 3. Direct name match
-        if cname and cname in course_by_name:
-            return course_by_name[cname]
-
-        # 4. Alias match
+        # 3. Aliases match
         for alias in aliases:
-            calias = self.clean_string(alias)
-            if calias in course_by_code:
-                return course_by_code[calias]
-            for clean_c, _, c_obj in all_codes_cleaned:
-                if calias in clean_c or clean_c in calias:
-                    return c_obj
-            if calias in course_by_name:
-                return course_by_name[calias]
-
-        # 5. Fuzzy/substring name match
-        if cname:
-            for course_clean_name, c_obj in course_by_name.items():
-                if cname in course_clean_name or course_clean_name in cname:
-                    return c_obj
+            res = self._match_candidate_key(
+                self.clean_string(alias), course_by_code, course_by_name, all_codes_cleaned
+            )
+            if res:
+                return res
 
         return None
 
