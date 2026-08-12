@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security Audits in CI**: Added `pip-audit` and `npm audit` steps in `.github/workflows/ci.yml`.
 - **Sentry Error Tracking**: Integrated `sentry-sdk` optional exception monitoring in `backend/api.py` gated by `SENTRY_DSN`.
 - **Dependabot Automation**: Added `.github/dependabot.yml` configuring weekly automated update PRs for `pip`, `npm`, and `github-actions`.
+- **Root-level Dockerfile & Compose Integration**: Created `backend/Dockerfile` and configured `docker-compose.yml` for containerized backend builds.
 - **Root `.env.example`**: Added complete environment variable template matching `backend/config.py`.
 - **Contributing Guidelines**: Added `CONTRIBUTING.md` detailing contribution workflows, linting, and testing standards.
 
