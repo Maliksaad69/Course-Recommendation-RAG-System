@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Python Lockfile**: Generated `backend/requirements.lock` via `uv` for reproducible backend dependency installs.
 - **Expanded Test Suite & Coverage Enforcer**: Added `test_config.py` and `test_providers.py`, raising test coverage to >70% with CI `--cov-fail-under=70` enforcement.
 - **Security Audits in CI**: Added `pip-audit` and `npm audit` steps in `.github/workflows/ci.yml`.
+- **JWT User Authentication & Management**: Added `/auth/register`, `/auth/login`, and protected `/auth/me` endpoints in `backend/auth.py` and `backend/api.py`.
 - **Sentry Error Tracking**: Integrated `sentry-sdk` optional exception monitoring in `backend/api.py` gated by `SENTRY_DSN`.
 - **Dependabot Automation**: Added `.github/dependabot.yml` configuring weekly automated update PRs for `pip`, `npm`, and `github-actions`.
 - **Root-level Dockerfile & Compose Integration**: Created `backend/Dockerfile` and configured `docker-compose.yml` for containerized backend builds.

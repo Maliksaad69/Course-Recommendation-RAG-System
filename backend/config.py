@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # Error Tracking & Telemetry
     SENTRY_DSN: Optional[str] = None
 
+    # Authentication & User Security
+    JWT_SECRET_KEY: str = "super-secret-nastp-rag-key-change-in-production"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+
     model_config = SettingsConfigDict(
         env_file=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"),
         env_file_encoding="utf-8",

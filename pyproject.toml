@@ -21,6 +21,8 @@ dependencies = [
     "numpy>=1.24.0,<2.0.0",
     "structlog>=24.1.0,<27.0.0",
     "sentry-sdk[fastapi]>=1.40.0,<3.0.0",
+    "pyjwt>=2.8.0,<3.0.0",
+    "passlib[bcrypt]>=1.7.4,<2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -55,4 +57,4 @@ addopts = "-v --tb=short"
 python_version = "3.10"
 ignore_missing_imports = true
 warn_unused_configs = true
-files = ["backend/config.py", "backend/providers.py", "backend/rag_system.py", "backend/api.py"]
+files = ["backend/config.py", "backend/providers.py", "backend/rag_system.py", "backend/api.py", "backend/auth.py"]

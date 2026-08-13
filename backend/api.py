@@ -3,8 +3,17 @@ import os
 from typing import Any, Dict, List, Optional
 
 import structlog
+from auth import (
+    TokenResponse,
+    UserLoginRequest,
+    UserProfileResponse,
+    UserRegisterRequest,
+    create_access_token,
+    demo_users_db,
+    get_current_user,
+)
 from config import settings
-from fastapi import BackgroundTasks, FastAPI, HTTPException, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from providers import (
     FakeEmbeddingProvider,
@@ -157,6 +166,47 @@ def get_health():
             "groq": "configured" if groq_ok else "unconfigured",
             "mistral": "configured" if mistral_ok else "unconfigured",
         },
+    )
+
+
+# --- Authentication & User Management Endpoints ---
+@app.post("/auth/register", response_model=TokenResponse)
+def register_user(req: UserRegisterRequest):
+    if req.email in demo_users_db:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User with this email already exists.",
+        )
+    # Simple hash simulation for demo user store
+    demo_users_db[req.email] = {
+        "email": req.email,
+        "password": req.password,
+        "full_name": req.full_name,
+        "created_at": "2026-08-22T00:00:00Z",
+    }
+    access_token = create_access_token(data={"sub": req.email})
+    return TokenResponse(access_token=access_token, user_email=req.email)
+
+
+@app.post("/auth/login", response_model=TokenResponse)
+def login_user(req: UserLoginRequest):
+    user = demo_users_db.get(req.email)
+    if not user or user["password"] != req.password:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password credentials.",
+        )
+    access_token = create_access_token(data={"sub": req.email})
+    return TokenResponse(access_token=access_token, user_email=req.email)
+
+
+@app.get("/auth/me", response_model=UserProfileResponse)
+def get_user_profile(current_email: str = Depends(get_current_user)):
+    user = demo_users_db[current_email]
+    return UserProfileResponse(
+        email=user["email"],
+        full_name=user["full_name"],
+        created_at=user["created_at"],
     )
 
 
