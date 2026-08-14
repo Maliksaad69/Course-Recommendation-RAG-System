@@ -82,3 +82,16 @@ def test_internal_error_handling(test_client):
         data = response.json()
         assert "detail" in data
         assert data["detail"] == "An internal error occurred while processing the RAG query."
+
+
+def test_post_query_metadata_filters(test_client):
+    payload = {
+        "query": "Machine learning prerequisites",
+        "limit": 5,
+        "filters": {"course_code": "CS-401"},
+    }
+    response = test_client.post("/query", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+    assert "filters_applied" in data
+    assert data["filters_applied"] == {"course_code": "CS-401"}

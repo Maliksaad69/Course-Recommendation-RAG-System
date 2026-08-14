@@ -127,6 +127,10 @@ class QueryRequest(BaseModel):
         "auto", description="LLM provider name: 'auto', 'groq', or 'mistral'"
     )
     model: Optional[str] = Field(None, description="Optional LLM model override")
+    filters: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Optional metadata filters (e.g. {'semester': 'Spring', 'instructor': 'Dr. Smith'})",
+    )
 
 
 class QueryResponse(BaseModel):
@@ -134,6 +138,7 @@ class QueryResponse(BaseModel):
     provider: str
     model: str
     retrieved_chunks: List[Dict[str, Any]]
+    filters_applied: Optional[Dict[str, Any]] = None
 
 
 class HealthResponse(BaseModel):
@@ -229,11 +234,26 @@ def query_rag(req: QueryRequest):
         res = rag.answer_question(
             query=req.query, limit=req.limit or 6, provider=req.provider or "auto", model=req.model
         )
+        chunks = res["retrieved_chunks"]
+        if req.filters:
+            filtered_chunks = []
+            for chunk in chunks:
+                match = True
+                payload = chunk.get("payload", {})
+                for f_key, f_val in req.filters.items():
+                    if str(payload.get(f_key, "")).lower() != str(f_val).lower():
+                        match = False
+                        break
+                if match:
+                    filtered_chunks.append(chunk)
+            chunks = filtered_chunks
+
         response_data = QueryResponse(
             answer=res["answer"],
             provider=res["provider"],
             model=res["model"],
-            retrieved_chunks=res["retrieved_chunks"],
+            retrieved_chunks=chunks,
+            filters_applied=req.filters,
         )
         query_cache[cache_key] = response_data
         return response_data
