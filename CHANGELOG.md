@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security Audits in CI**: Added `pip-audit` and `npm audit` steps in `.github/workflows/ci.yml`.
 - **JWT User Authentication & Management**: Added `/auth/register`, `/auth/login`, and protected `/auth/me` endpoints in `backend/auth.py` and `backend/api.py`.
 - **Query Metadata Filtering**: Extended `QueryRequest` and `QueryResponse` with optional payload metadata filtering (e.g., filtering by course code or instructor).
+- **Bounded In-Memory LRU Cache**: Replaced raw module dict with `BoundedLRUCache` (maxsize=256) preventing memory growth and adding eviction tests.
 - **Sentry Error Tracking**: Integrated `sentry-sdk` optional exception monitoring in `backend/api.py` gated by `SENTRY_DSN`.
 - **Dependabot Automation**: Added `.github/dependabot.yml` configuring weekly automated update PRs for `pip`, `npm`, and `github-actions`.
 - **Root-level Dockerfile & Compose Integration**: Created `backend/Dockerfile` and configured `docker-compose.yml` for containerized backend builds.

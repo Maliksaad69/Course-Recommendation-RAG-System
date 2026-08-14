@@ -95,3 +95,24 @@ def test_post_query_metadata_filters(test_client):
     data = response.json()
     assert "filters_applied" in data
     assert data["filters_applied"] == {"course_code": "CS-401"}
+
+
+def test_bounded_lru_cache_eviction():
+    from api import BoundedLRUCache, QueryResponse
+
+    cache = BoundedLRUCache(maxsize=2)
+    resp1 = QueryResponse(answer="A1", provider="groq", model="m1", retrieved_chunks=[])
+    resp2 = QueryResponse(answer="A2", provider="groq", model="m1", retrieved_chunks=[])
+    resp3 = QueryResponse(answer="A3", provider="groq", model="m1", retrieved_chunks=[])
+
+    cache.set("k1", resp1)
+    cache.set("k2", resp2)
+    assert len(cache) == 2
+    assert "k1" in cache
+
+    # Adding 3rd item should evict k1 (oldest)
+    cache.set("k3", resp3)
+    assert len(cache) == 2
+    assert "k1" not in cache
+    assert cache.get("k2") == resp2
+    assert cache.get("k3") == resp3

@@ -215,7 +215,39 @@ def get_user_profile(current_email: str = Depends(get_current_user)):
     )
 
 
-query_cache: Dict[str, QueryResponse] = {}
+class BoundedLRUCache:
+    def __init__(self, maxsize: int = 256):
+        self.maxsize = maxsize
+        self._cache: Dict[str, QueryResponse] = {}
+
+    def get(self, key: str) -> Optional[QueryResponse]:
+        if key in self._cache:
+            # Move key to end to mark as recently used
+            val = self._cache.pop(key)
+            self._cache[key] = val
+            return val
+        return None
+
+    def set(self, key: str, value: QueryResponse) -> None:
+        if key in self._cache:
+            self._cache.pop(key)
+        elif len(self._cache) >= self.maxsize:
+            # Evict oldest item (first inserted)
+            oldest_key = next(iter(self._cache))
+            self._cache.pop(oldest_key)
+        self._cache[key] = value
+
+    def clear(self) -> None:
+        self._cache.clear()
+
+    def __len__(self) -> int:
+        return len(self._cache)
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._cache
+
+
+query_cache = BoundedLRUCache(maxsize=256)
 
 
 @app.post("/query", response_model=QueryResponse)
@@ -226,9 +258,10 @@ def query_rag(req: QueryRequest):
             detail="Query string cannot be empty or whitespace.",
         )
     cache_key = f"{req.query.strip()}:{req.limit}:{req.provider}:{req.model}"
-    if cache_key in query_cache:
-        logger.info("Serving query response from memory cache", cache_key=cache_key)
-        return query_cache[cache_key]
+    cached_val = query_cache.get(cache_key)
+    if cached_val:
+        logger.info("Serving query response from bounded memory cache", cache_key=cache_key)
+        return cached_val
 
     try:
         res = rag.answer_question(
@@ -255,7 +288,7 @@ def query_rag(req: QueryRequest):
             retrieved_chunks=chunks,
             filters_applied=req.filters,
         )
-        query_cache[cache_key] = response_data
+        query_cache.set(cache_key, response_data)
         return response_data
     except ValueError as ve:
         logger.warning(f"Bad request in /query: {ve}")
