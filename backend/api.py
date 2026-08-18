@@ -11,6 +11,7 @@ from auth import (
     create_access_token,
     demo_users_db,
     get_current_user,
+    require_role,
 )
 from config import settings
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, status
@@ -182,15 +183,16 @@ def register_user(req: UserRegisterRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User with this email already exists.",
         )
-    # Simple hash simulation for demo user store
+    role = req.role or "student"
     demo_users_db[req.email] = {
         "email": req.email,
         "password": req.password,
         "full_name": req.full_name,
+        "role": role,
         "created_at": "2026-08-22T00:00:00Z",
     }
     access_token = create_access_token(data={"sub": req.email})
-    return TokenResponse(access_token=access_token, user_email=req.email)
+    return TokenResponse(access_token=access_token, user_email=req.email, role=role)
 
 
 @app.post("/auth/login", response_model=TokenResponse)
@@ -201,8 +203,9 @@ def login_user(req: UserLoginRequest):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password credentials.",
         )
+    role = user.get("role", "student")
     access_token = create_access_token(data={"sub": req.email})
-    return TokenResponse(access_token=access_token, user_email=req.email)
+    return TokenResponse(access_token=access_token, user_email=req.email, role=role)
 
 
 @app.get("/auth/me", response_model=UserProfileResponse)
@@ -211,8 +214,18 @@ def get_user_profile(current_email: str = Depends(get_current_user)):
     return UserProfileResponse(
         email=user["email"],
         full_name=user["full_name"],
+        role=user.get("role", "student"),
         created_at=user["created_at"],
     )
+
+
+@app.post("/admin/reingest")
+def trigger_admin_reingest(
+    bg_tasks: BackgroundTasks, admin_email: str = Depends(require_role("admin"))
+):
+    logger.info("Triggering admin re-ingestion background task", admin_email=admin_email)
+    bg_tasks.add_task(run_ingestion_background)
+    return {"message": "Re-ingestion task triggered successfully", "initiated_by": admin_email}
 
 
 class BoundedLRUCache:

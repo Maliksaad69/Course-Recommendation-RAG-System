@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Expanded Test Suite & Coverage Enforcer**: Added `test_config.py` and `test_providers.py`, raising test coverage to >70% with CI `--cov-fail-under=70` enforcement.
 - **Security Audits in CI**: Added `pip-audit` and `npm audit` steps in `.github/workflows/ci.yml`.
 - **JWT User Authentication & Management**: Added `/auth/register`, `/auth/login`, and protected `/auth/me` endpoints in `backend/auth.py` and `backend/api.py`.
-- **Review-to-Course Matching Test Coverage**: Added `backend/tests/test_review_matching.py` with `sample_catalog_data` fixture in `conftest.py`, raising overall coverage to 78.11%.
+- **Role-Based Access Control (RBAC)**: Added `require_role` dependency guard and protected `/admin/reingest` route with unit tests in `test_rbac.py` (raising total test coverage to 83.42%).
+- **Review-to-Course Matching Test Coverage**: Added `backend/tests/test_review_matching.py` with `sample_catalog_data` fixture in `conftest.py`.
 - **Query Metadata Filtering**: Extended `QueryRequest` and `QueryResponse` with optional payload metadata filtering (e.g., filtering by course code or instructor).
 - **Bounded In-Memory LRU Cache**: Replaced raw module dict with `BoundedLRUCache` (maxsize=256) preventing memory growth and adding eviction tests.
 - **Sentry Error Tracking**: Integrated `sentry-sdk` optional exception monitoring in `backend/api.py` gated by `SENTRY_DSN`.

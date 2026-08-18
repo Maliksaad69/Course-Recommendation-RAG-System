@@ -17,6 +17,7 @@ class UserRegisterRequest(BaseModel):
     email: EmailStr
     password: str
     full_name: str
+    role: Optional[str] = "student"
 
 
 class UserLoginRequest(BaseModel):
@@ -28,11 +29,13 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user_email: str
+    role: str = "student"
 
 
 class UserProfileResponse(BaseModel):
     email: str
     full_name: str
+    role: str
     created_at: str
 
 
@@ -74,3 +77,17 @@ def get_current_user(
             detail="Invalid or expired access token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def require_role(required_role: str):
+    def role_checker(current_email: str = Depends(get_current_user)) -> str:
+        user = demo_users_db.get(current_email, {})
+        user_role = user.get("role", "student")
+        if user_role != required_role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Operation forbidden. Required role: '{required_role}', user role: '{user_role}'.",
+            )
+        return current_email
+
+    return role_checker
