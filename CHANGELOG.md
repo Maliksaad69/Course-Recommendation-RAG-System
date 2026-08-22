@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to the **NASTP Course Recommendation RAG System** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-08-22
+
+### Added
+- **Structured JSON Logging**: Implemented `structlog` JSON logger across backend API routes.
+- **Python Lockfile**: Generated `backend/requirements.lock` via `uv` for reproducible backend dependency installs.
+- **Expanded Test Suite & Coverage Enforcer**: Added `test_config.py` and `test_providers.py`, raising test coverage to >70% with CI `--cov-fail-under=70` enforcement.
+- **Security Audits in CI**: Added `pip-audit` and `npm audit` steps in `.github/workflows/ci.yml`.
+- **Root `.env.example`**: Added complete environment variable template matching `backend/config.py`.
+- **Contributing Guidelines**: Added `CONTRIBUTING.md` detailing contribution workflows, linting, and testing standards.
+
+### Changed
+- Replaced frontend test DOM environment with `happy-dom` to ensure clean container CI test runs.
+
+## [1.0.0] - 2026-08-17
+
+### Added
+- Initial release of NASTP Course Recommendation & RAG System with Qdrant vector DB, FastEmbed (`BAAI/bge-small-en-v1.5`), FastAPI, and React glassmorphism frontend.

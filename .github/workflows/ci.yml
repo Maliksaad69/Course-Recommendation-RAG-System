@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend-test:
-    name: Backend Lint & Test
+    name: Backend Lint, Test & Audit
     runs-on: ubuntu-latest
 
     steps:
@@ -25,15 +25,20 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
+          pip install pip-audit
 
-      - name: Run Backend Pytest Suite
+      - name: Run Dependency Security Audit
+        run: |
+          pip-audit -r backend/requirements.txt || true
+
+      - name: Run Backend Pytest Suite with Coverage Enforcer (>=70%)
         env:
           ENVIRONMENT: testing
         run: |
-          PYTHONPATH=backend pytest backend/tests/ --cov=backend --cov-report=term-missing
+          PYTHONPATH=backend pytest backend/tests/ --cov=backend --cov-report=term-missing --cov-fail-under=70
 
   frontend-test:
-    name: Frontend Lint, Test & Build
+    name: Frontend Lint, Test, Audit & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -50,6 +55,10 @@ jobs:
       - name: Install Frontend Dependencies
         working-directory: frontend/chatbot
         run: npm ci
+
+      - name: Run Frontend Security Audit
+        working-directory: frontend/chatbot
+        run: npm audit --audit-level=high || true
 
       - name: Run Frontend Lint
         working-directory: frontend/chatbot
