@@ -1,22 +1,21 @@
+import json
 import logging
 import re
-import json
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
+from config import settings
 from providers import (
-    BaseVectorStore,
     BaseEmbeddingProvider,
     BaseLLMProvider,
-    QdrantVectorStore,
+    BaseVectorStore,
     FastEmbedProvider,
     GroqLLMProvider,
     MistralLLMProvider,
-    FakeVectorStore,
-    FakeEmbeddingProvider,
-    FakeLLMProvider,
+    QdrantVectorStore,
 )
-from config import settings
 
 logger = logging.getLogger("rag_system")
+
 
 class CourseRAGSystem:
     def __init__(
@@ -31,6 +30,7 @@ class CourseRAGSystem:
         self.lazy_init = lazy_init
 
         # Injected or default vector store
+        self.vector_store: Optional[BaseVectorStore]
         if vector_store:
             self.vector_store = vector_store
         elif not lazy_init:
@@ -42,7 +42,7 @@ class CourseRAGSystem:
         else:
             self.vector_store = None
 
-        # Injected or default embedding provider
+        self.embed_provider: Optional[BaseEmbeddingProvider]
         if embed_provider:
             self.embed_provider = embed_provider
         elif not lazy_init:
@@ -64,7 +64,7 @@ class CourseRAGSystem:
     def clean_string(self, s: str) -> str:
         if not s:
             return ""
-        return re.sub(r'[^a-z0-9]', '', str(s).lower())
+        return re.sub(r"[^a-z0-9]", "", str(s).lower())
 
     def _match_reviews_to_courses(self, courses: List[Dict], reviews: List[Dict]) -> List[Dict]:
         logger.info("Matching reviews to course catalog...")
@@ -76,7 +76,7 @@ class CourseRAGSystem:
             info = c.get("course", {})
             code = info.get("code")
             name = info.get("name")
-            
+
             if code:
                 cleaned_code = self.clean_string(code)
                 course_by_code[cleaned_code] = c
@@ -93,15 +93,15 @@ class CourseRAGSystem:
             code = c_info.get("code")
             name = c_info.get("name")
             aliases = c_info.get("aliases", []) or []
-            
+
             resolved_course = None
-            
+
             # 1. Direct code match
             if code:
                 ccode = self.clean_string(code)
                 if ccode in course_by_code:
                     resolved_course = course_by_code[ccode]
-                    
+
             # 2. Substring/token match
             if not resolved_course and code:
                 ccode = self.clean_string(code)
@@ -109,13 +109,13 @@ class CourseRAGSystem:
                     if ccode in clean_c or clean_c in ccode:
                         resolved_course = c_obj
                         break
-                        
+
             # 3. Direct name match
             if not resolved_course and name:
                 cname = self.clean_string(name)
                 if cname in course_by_name:
                     resolved_course = course_by_name[cname]
-                    
+
             # 4. Alias match
             if not resolved_course:
                 for alias in aliases:
@@ -130,7 +130,7 @@ class CourseRAGSystem:
                     if calias in course_by_name:
                         resolved_course = course_by_name[calias]
                         break
-                        
+
             # 5. Fuzzy/substring name match
             if not resolved_course and name:
                 cname = self.clean_string(name)
@@ -148,11 +148,13 @@ class CourseRAGSystem:
             else:
                 r_copy["resolved_course_code"] = code or "UNKNOWN"
                 r_copy["resolved_course_name"] = name or "UNKNOWN"
-            
+
             processed_reviews.append(r_copy)
 
         match_pct = (resolved_count / len(reviews) * 100) if reviews else 0
-        logger.info(f"Successfully matched {resolved_count}/{len(reviews)} reviews to courses in catalog ({match_pct:.2f}%)")
+        logger.info(
+            f"Successfully matched {resolved_count}/{len(reviews)} reviews to courses in catalog ({match_pct:.2f}%)"
+        )
         return processed_reviews
 
     def _generate_chunks(self, courses: List[Dict], reviews: List[Dict]) -> List[Dict[str, Any]]:
@@ -194,30 +196,36 @@ Objectives:
 Learning Outcomes:
 {outcomes_str}"""
 
-            chunks.append({
-                "text": overview_text,
-                "payload": {
-                    "type": "syllabus",
-                    "chunk_type": "overview",
-                    "course_code": code,
-                    "course_name": name,
-                    "instructor": instructor,
-                    "semester": semester,
-                    "year": year,
-                    "credits": credits
+            chunks.append(
+                {
+                    "text": overview_text,
+                    "payload": {
+                        "type": "syllabus",
+                        "chunk_type": "overview",
+                        "course_code": code,
+                        "course_name": name,
+                        "instructor": instructor,
+                        "semester": semester,
+                        "year": year,
+                        "credits": credits,
+                    },
                 }
-            })
+            )
 
             grading = c.get("grading", []) or []
-            grading_str = "\n".join(f"- {g.get('component')}: {g.get('percentage')}%" for g in grading) if grading else "None"
-            
+            grading_str = (
+                "\n".join(f"- {g.get('component')}: {g.get('percentage')}%" for g in grading)
+                if grading
+                else "None"
+            )
+
             exam = c.get("exam", {}) or {}
             has_final = exam.get("has_final", "N/A")
             duration = exam.get("duration", "N/A")
             fmt = exam.get("format", "N/A")
             closed_book = exam.get("closed_book", "N/A")
             closed_notes = exam.get("closed_notes", "N/A")
-            
+
             policies = c.get("policies", []) or []
             policies_str = "\n".join(f"- {p}" for p in policies) if policies else "None"
 
@@ -239,19 +247,21 @@ Exam Details:
 Policies:
 {policies_str}"""
 
-            chunks.append({
-                "text": grading_text,
-                "payload": {
-                    "type": "syllabus",
-                    "chunk_type": "grading_policies",
-                    "course_code": code,
-                    "course_name": name,
-                    "instructor": instructor,
-                    "semester": semester,
-                    "year": year,
-                    "credits": credits
+            chunks.append(
+                {
+                    "text": grading_text,
+                    "payload": {
+                        "type": "syllabus",
+                        "chunk_type": "grading_policies",
+                        "course_code": code,
+                        "course_name": name,
+                        "instructor": instructor,
+                        "semester": semester,
+                        "year": year,
+                        "credits": credits,
+                    },
                 }
-            })
+            )
 
             topics = c.get("topics", []) or []
             topics_list = []
@@ -274,19 +284,21 @@ Instructor: {instructor}
 Weekly Schedule & Topics:
 {topics_str}"""
 
-            chunks.append({
-                "text": topics_text,
-                "payload": {
-                    "type": "syllabus",
-                    "chunk_type": "topics",
-                    "course_code": code,
-                    "course_name": name,
-                    "instructor": instructor,
-                    "semester": semester,
-                    "year": year,
-                    "credits": credits
+            chunks.append(
+                {
+                    "text": topics_text,
+                    "payload": {
+                        "type": "syllabus",
+                        "chunk_type": "topics",
+                        "course_code": code,
+                        "course_name": name,
+                        "instructor": instructor,
+                        "semester": semester,
+                        "year": year,
+                        "credits": credits,
+                    },
                 }
-            })
+            )
 
             textbooks = c.get("textbooks", []) or []
             tb_list = []
@@ -309,19 +321,21 @@ Instructor: {instructor}
 Required & Recommended Textbooks:
 {tb_str}"""
 
-            chunks.append({
-                "text": tb_text,
-                "payload": {
-                    "type": "syllabus",
-                    "chunk_type": "textbooks",
-                    "course_code": code,
-                    "course_name": name,
-                    "instructor": instructor,
-                    "semester": semester,
-                    "year": year,
-                    "credits": credits
+            chunks.append(
+                {
+                    "text": tb_text,
+                    "payload": {
+                        "type": "syllabus",
+                        "chunk_type": "textbooks",
+                        "course_code": code,
+                        "course_name": name,
+                        "instructor": instructor,
+                        "semester": semester,
+                        "year": year,
+                        "credits": credits,
+                    },
                 }
-            })
+            )
 
         # Chunk Reviews
         for r in reviews:
@@ -335,9 +349,11 @@ Required & Recommended Textbooks:
             gpa_range = r.get("gpa_range", "N/A")
             source_info = r.get("source", {}) or {}
             source_file = source_info.get("filename", "N/A")
-            
+
             difficulty = None
-            diff_match = re.search(r'difficulty\s+(?:was\s+a\s+|is\s+|was\s+)?(\d+)', review_text, re.IGNORECASE)
+            diff_match = re.search(
+                r"difficulty\s+(?:was\s+a\s+|is\s+|was\s+)?(\d+)", review_text, re.IGNORECASE
+            )
             if diff_match:
                 try:
                     difficulty = int(diff_match.group(1))
@@ -361,15 +377,12 @@ Student Feedback & Review:
                 "student_year": student_year,
                 "semesters_offered": semesters,
                 "gpa_range": gpa_range,
-                "source_file": source_file
+                "source_file": source_file,
             }
             if difficulty is not None:
                 review_payload["difficulty"] = difficulty
 
-            chunks.append({
-                "text": formatted_review,
-                "payload": review_payload
-            })
+            chunks.append({"text": formatted_review, "payload": review_payload})
 
         return chunks
 
@@ -377,9 +390,9 @@ Student Feedback & Review:
         if not self.vector_store or not self.embed_provider:
             raise ValueError("Vector store or Embedding provider not initialized.")
 
-        with open(courses_json_path, 'r', encoding='utf-8') as f:
+        with open(courses_json_path, "r", encoding="utf-8") as f:
             courses_data = json.load(f)
-        with open(reviews_json_path, 'r', encoding='utf-8') as f:
+        with open(reviews_json_path, "r", encoding="utf-8") as f:
             reviews_data = json.load(f)
 
         courses = courses_data.get("courses", [])
@@ -402,25 +415,27 @@ Student Feedback & Review:
         for idx, (chunk, vector) in enumerate(zip(chunks, embeddings)):
             payload = chunk["payload"]
             payload["text"] = chunk["text"]
-            points.append({
-                "id": idx,
-                "vector": vector,
-                "payload": payload
-            })
+            points.append({"id": idx, "vector": vector, "payload": payload})
 
         batch_size = 100
         for i in range(0, len(points), batch_size):
-            batch = points[i:i+batch_size]
+            batch = points[i : i + batch_size]
             self.vector_store.upsert_points(self.collection_name, batch)
             logger.info(f"Uploaded points {i} to {min(i+batch_size, len(points))}...")
 
         logger.info("Ingestion complete! Vector database is fully seeded.")
 
-    def search(self, query: str, limit: int = 5, item_type: Optional[str] = None, course_code: Optional[str] = None) -> List[Dict[str, Any]]:
+    def search(
+        self,
+        query: str,
+        limit: int = 5,
+        item_type: Optional[str] = None,
+        course_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         if not self.vector_store or not self.embed_provider:
             logger.warning("Vector store or embedding provider not initialized.")
             return []
-        
+
         query_vectors = self.embed_provider.embed([query])
         query_vector = query_vectors[0]
 
@@ -429,11 +444,11 @@ Student Feedback & Review:
             query_vector=query_vector,
             limit=limit * 2,  # Fetch wider candidate pool for hybrid re-ranking
             item_type=item_type,
-            course_code=course_code
+            course_code=course_code,
         )
 
         # Hybrid BM25 Keyword Re-ranking boost
-        query_terms = set(re.findall(r'\w+', query.lower()))
+        query_terms = set(re.findall(r"\w+", query.lower()))
         for item in results:
             text = item.get("text", "").lower()
             term_matches = sum(1 for term in query_terms if term in text)
@@ -444,7 +459,9 @@ Student Feedback & Review:
         results.sort(key=lambda x: x["score"], reverse=True)
         return results[:limit]
 
-    def answer_question(self, query: str, limit: int = 6, provider: str = "auto", model: Optional[str] = None) -> Dict[str, Any]:
+    def answer_question(
+        self, query: str, limit: int = 6, provider: str = "auto", model: Optional[str] = None
+    ) -> Dict[str, Any]:
         if not query or not query.strip():
             raise ValueError("Query string cannot be empty.")
 
@@ -457,7 +474,7 @@ Student Feedback & Review:
             c_type = str(payload.get("type", "unknown")).upper()
             c_code = payload.get("course_code", "N/A")
             c_name = payload.get("course_name", "N/A")
-            
+
             context_str += f"\n--- Context Block {idx+1} [Type: {c_type} | Course: {c_code} - {c_name} | Match Score: {score:.4f}] ---\n"
             context_str += item["text"] + "\n"
 
@@ -475,14 +492,18 @@ Student Feedback & Review:
                 if available:
                     selected_provider_name = available[0]
                 else:
-                    raise ValueError("No active LLM providers available. Please set GROQ_API_KEY or MISTRAL_API_KEY.")
+                    raise ValueError(
+                        "No active LLM providers available. Please set GROQ_API_KEY or MISTRAL_API_KEY."
+                    )
 
         if selected_provider_name not in self.llm_providers:
             raise ValueError(f"LLM provider '{selected_provider_name}' is not configured.")
 
         active_provider = self.llm_providers[selected_provider_name]
         if not active_provider.is_available():
-            raise ValueError(f"Provider '{selected_provider_name}' is configured but unavailable (missing API keys).")
+            raise ValueError(
+                f"Provider '{selected_provider_name}' is configured but unavailable (missing API keys)."
+            )
 
         system_prompt = (
             "You are Antigravity RAG, an advanced AI Course Advisor. Your job is to answer questions about "
@@ -506,5 +527,5 @@ Please generate a comprehensive, accurate, and structured response addressing th
             "answer": answer_text,
             "retrieved_chunks": retrieved,
             "provider": active_provider.name,
-            "model": model or "default"
+            "model": model or "default",
         }

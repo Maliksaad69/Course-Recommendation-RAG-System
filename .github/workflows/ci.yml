@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend-test:
-    name: Backend Lint, Test & Audit
+    name: Backend Lint, TypeCheck, Test & Audit
     runs-on: ubuntu-latest
 
     steps:
@@ -25,11 +25,19 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
-          pip install pip-audit
+          pip install ruff black mypy pip-audit
+
+      - name: Run Ruff Lint Check
+        run: ruff check .
+
+      - name: Run Black Format Check
+        run: black --check .
+
+      - name: Run Mypy Type Check
+        run: mypy backend/config.py backend/providers.py backend/rag_system.py backend/api.py
 
       - name: Run Dependency Security Audit
-        run: |
-          pip-audit -r backend/requirements.txt || true
+        run: pip-audit -r backend/requirements.txt
 
       - name: Run Backend Pytest Suite with Coverage Enforcer (>=70%)
         env:
@@ -58,7 +66,7 @@ jobs:
 
       - name: Run Frontend Security Audit
         working-directory: frontend/chatbot
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high
 
       - name: Run Frontend Lint
         working-directory: frontend/chatbot
