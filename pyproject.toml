@@ -2,13 +2,44 @@
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
+[project]
+name = "course-recommendation-rag-backend"
+version = "1.1.0"
+description = "FastAPI backend for NASTP Course Recommendation & RAG System"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.109.0,<1.0.0",
+    "uvicorn[standard]>=0.27.0,<1.0.0",
+    "pydantic>=2.5.0,<3.0.0",
+    "pydantic-settings>=2.1.0,<3.0.0",
+    "python-dotenv>=1.0.0,<2.0.0",
+    "qdrant-client>=1.7.0,<2.0.0",
+    "fastembed>=0.2.0,<1.0.0",
+    "groq>=0.4.0,<1.0.0",
+    "mistralai>=0.1.0,<2.0.0",
+    "numpy>=1.24.0,<2.0.0",
+    "structlog>=24.1.0,<27.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0,<9.0.0",
+    "pytest-cov>=4.1.0,<6.0.0",
+    "httpx>=0.26.0,<1.0.0",
+    "ruff>=0.2.0,<1.0.0",
+    "black>=24.1.0,<27.0.0",
+    "mypy>=1.8.0,<2.0.0",
+    "pip-audit>=2.7.0,<3.0.0",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
-ignore = ["E501"]
+ignore = ["E501", "E402"]
 
 [tool.black]
 line-length = 100
@@ -18,3 +49,9 @@ target-version = ['py310']
 testpaths = ["backend/tests"]
 pythonpath = ["backend"]
 addopts = "-v --tb=short"
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_configs = true
+files = ["backend/config.py", "backend/providers.py", "backend/rag_system.py", "backend/api.py"]
