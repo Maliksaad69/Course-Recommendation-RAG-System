@@ -1,12 +1,12 @@
 import logging
-import re
-from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional
 import os
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("rag_system.providers")
 
 # --- Abstract Base Interfaces ---
+
 
 class BaseVectorStore(ABC):
     @abstractmethod
@@ -26,7 +26,14 @@ class BaseVectorStore(ABC):
         pass
 
     @abstractmethod
-    def query(self, collection_name: str, query_vector: List[float], limit: int = 5, item_type: Optional[str] = None, course_code: Optional[str] = None) -> List[Dict[str, Any]]:
+    def query(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        limit: int = 5,
+        item_type: Optional[str] = None,
+        course_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         pass
 
     @abstractmethod
@@ -62,15 +69,17 @@ class BaseLLMProvider(ABC):
 
 # --- Production Implementations ---
 
+
 class QdrantVectorStore(BaseVectorStore):
-    def __init__(self, url: Optional[str] = None, path: Optional[str] = None, api_key: Optional[str] = None):
+    def __init__(
+        self, url: Optional[str] = None, path: Optional[str] = None, api_key: Optional[str] = None
+    ):
         from qdrant_client import QdrantClient
-        from qdrant_client.models import VectorParams, Distance
 
         self.url = url
         self.path = path
         self.api_key = api_key
-        
+
         if url:
             logger.info(f"Connecting to Qdrant server at {url}")
             self.client = QdrantClient(url=url, api_key=api_key)
@@ -85,10 +94,11 @@ class QdrantVectorStore(BaseVectorStore):
         return self.client.collection_exists(collection_name)
 
     def create_collection(self, collection_name: str, vector_size: int) -> None:
-        from qdrant_client.models import VectorParams, Distance
+        from qdrant_client.models import Distance, VectorParams
+
         self.client.create_collection(
             collection_name=collection_name,
-            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE)
+            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
         )
 
     def delete_collection(self, collection_name: str) -> None:
@@ -96,20 +106,29 @@ class QdrantVectorStore(BaseVectorStore):
 
     def upsert_points(self, collection_name: str, points: List[Dict[str, Any]]) -> None:
         from qdrant_client.models import PointStruct
+
         qdrant_points = [
-            PointStruct(id=p["id"], vector=p["vector"], payload=p["payload"])
-            for p in points
+            PointStruct(id=p["id"], vector=p["vector"], payload=p["payload"]) for p in points
         ]
         self.client.upsert(collection_name=collection_name, points=qdrant_points)
 
-    def query(self, collection_name: str, query_vector: List[float], limit: int = 5, item_type: Optional[str] = None, course_code: Optional[str] = None) -> List[Dict[str, Any]]:
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
+    def query(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        limit: int = 5,
+        item_type: Optional[str] = None,
+        course_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        from qdrant_client.models import FieldCondition, Filter, MatchValue
 
         filter_conditions = []
         if item_type:
             filter_conditions.append(FieldCondition(key="type", match=MatchValue(value=item_type)))
         if course_code:
-            filter_conditions.append(FieldCondition(key="course_code", match=MatchValue(value=course_code)))
+            filter_conditions.append(
+                FieldCondition(key="course_code", match=MatchValue(value=course_code))
+            )
 
         qdrant_filter = Filter(must=filter_conditions) if filter_conditions else None
 
@@ -117,16 +136,18 @@ class QdrantVectorStore(BaseVectorStore):
             collection_name=collection_name,
             query=query_vector,
             query_filter=qdrant_filter,
-            limit=limit
+            limit=limit,
         )
 
         formatted = []
         for point in results.points:
-            formatted.append({
-                "score": point.score,
-                "payload": point.payload,
-                "text": point.payload.get("text", "")
-            })
+            formatted.append(
+                {
+                    "score": point.score,
+                    "payload": point.payload,
+                    "text": point.payload.get("text", ""),
+                }
+            )
         return formatted
 
     def is_available(self) -> bool:
@@ -141,6 +162,7 @@ class QdrantVectorStore(BaseVectorStore):
 class FastEmbedProvider(BaseEmbeddingProvider):
     def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5"):
         from fastembed import TextEmbedding
+
         logger.info(f"Initializing FastEmbed model ({model_name})...")
         self.model = TextEmbedding(model_name=model_name)
         self._vector_size = 384
@@ -160,6 +182,7 @@ class GroqLLMProvider(BaseLLMProvider):
         self.client = None
         if self.api_key:
             from groq import Groq
+
             self.client = Groq(api_key=self.api_key)
 
     @property
@@ -191,6 +214,7 @@ class MistralLLMProvider(BaseLLMProvider):
         self.client = None
         if self.api_key:
             from mistralai.client import Mistral
+
             self.client = Mistral(api_key=self.api_key)
 
     @property
@@ -218,6 +242,7 @@ class MistralLLMProvider(BaseLLMProvider):
 
 # --- Testing / Mock Implementations ---
 
+
 class FakeVectorStore(BaseVectorStore):
     def __init__(self):
         self.collections: Dict[str, List[Dict[str, Any]]] = {}
@@ -236,7 +261,14 @@ class FakeVectorStore(BaseVectorStore):
             self.collections[collection_name] = []
         self.collections[collection_name].extend(points)
 
-    def query(self, collection_name: str, query_vector: List[float], limit: int = 5, item_type: Optional[str] = None, course_code: Optional[str] = None) -> List[Dict[str, Any]]:
+    def query(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        limit: int = 5,
+        item_type: Optional[str] = None,
+        course_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         points = self.collections.get(collection_name, [])
         filtered = []
         for p in points:
@@ -245,11 +277,7 @@ class FakeVectorStore(BaseVectorStore):
                 continue
             if course_code and payload.get("course_code", "").lower() != course_code.lower():
                 continue
-            filtered.append({
-                "score": 0.95,
-                "payload": payload,
-                "text": payload.get("text", "")
-            })
+            filtered.append({"score": 0.95, "payload": payload, "text": payload.get("text", "")})
         return filtered[:limit]
 
     def is_available(self) -> bool:
@@ -270,7 +298,9 @@ class FakeEmbeddingProvider(BaseEmbeddingProvider):
 
 
 class FakeLLMProvider(BaseLLMProvider):
-    def __init__(self, provider_name: str = "fake_llm", response_text: str = "This is a mock LLM response."):
+    def __init__(
+        self, provider_name: str = "fake_llm", response_text: str = "This is a mock LLM response."
+    ):
         self._name = provider_name
         self.response_text = response_text
 

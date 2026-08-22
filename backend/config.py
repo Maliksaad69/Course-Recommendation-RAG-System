@@ -1,6 +1,8 @@
 import os
 from typing import List, Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     # API & Environment
@@ -9,22 +11,23 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: List[str] = ["*"]
-    
+
     # Vector DB
     QDRANT_URL: Optional[str] = "http://localhost:6333"
     QDRANT_PATH: Optional[str] = None
     QDRANT_API_KEY: Optional[str] = None
     COLLECTION_NAME: str = "course_catalog"
-    
+
     # LLM Providers
     GROQ_API_KEY: Optional[str] = None
     MISTRAL_API_KEY: Optional[str] = None
     PINECONE_API_KEY: Optional[str] = None
-    
+
     model_config = SettingsConfigDict(
         env_file=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
+
 
 settings = Settings()
