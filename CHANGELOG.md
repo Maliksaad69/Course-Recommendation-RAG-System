@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Replaced frontend test DOM environment with `happy-dom` to ensure clean container CI test runs.
+- Consolidated multi-tier review matching in `CourseRAGSystem` with `_match_candidate_key` helper function.
 
 ## [1.0.0] - 2026-08-17
 
