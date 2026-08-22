@@ -1,31 +1,29 @@
-import os
 import json
-import logging
-from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, BackgroundTasks, status
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+import os
+from typing import Any, Dict, List, Optional
 
+import structlog
 from config import settings
-from rag_system import CourseRAGSystem
+from fastapi import BackgroundTasks, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from providers import (
-    QdrantVectorStore,
+    FakeEmbeddingProvider,
+    FakeLLMProvider,
+    FakeVectorStore,
     FastEmbedProvider,
     GroqLLMProvider,
     MistralLLMProvider,
-    FakeVectorStore,
-    FakeEmbeddingProvider,
-    FakeLLMProvider,
+    QdrantVectorStore,
 )
-
-import structlog
+from pydantic import BaseModel, Field
+from rag_system import CourseRAGSystem
 
 # Configure Structlog JSON Logging
 structlog.configure(
     processors=[
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.stdlib.add_log_level,
-        structlog.processors.JSONRenderer()
+        structlog.processors.JSONRenderer(),
     ],
     logger_factory=structlog.PrintLoggerFactory(),
 )
@@ -46,6 +44,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+import time
+import uuid
+
+from fastapi import Request
+
+
+@app.middleware("http")
+async def add_request_context_and_logging(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    start_time = time.time()
+
+    response = await call_next(request)
+    duration_ms = round((time.time() - start_time) * 1000, 2)
+
+    logger.info(
+        "http_request",
+        request_id=request_id,
+        method=request.method,
+        endpoint=request.url.path,
+        status_code=response.status_code,
+        duration_ms=duration_ms,
+    )
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
 base_dir = os.path.dirname(os.path.abspath(__file__))
 
 # Global RAG Instance initialized according to environment
@@ -56,22 +80,20 @@ if settings.ENVIRONMENT == "testing":
         embed_provider=FakeEmbeddingProvider(),
         llm_providers={
             "groq": FakeLLMProvider("groq", "Mock Groq answer"),
-            "mistral": FakeLLMProvider("mistral", "Mock Mistral answer")
-        }
+            "mistral": FakeLLMProvider("mistral", "Mock Mistral answer"),
+        },
     )
 else:
     logger.info("Initializing CourseRAGSystem with production providers.")
     rag = CourseRAGSystem(
         vector_store=QdrantVectorStore(
-            url=settings.QDRANT_URL,
-            path=settings.QDRANT_PATH,
-            api_key=settings.QDRANT_API_KEY
+            url=settings.QDRANT_URL, path=settings.QDRANT_PATH, api_key=settings.QDRANT_API_KEY
         ),
         embed_provider=FastEmbedProvider(),
         llm_providers={
             "groq": GroqLLMProvider(api_key=settings.GROQ_API_KEY),
             "mistral": MistralLLMProvider(api_key=settings.MISTRAL_API_KEY),
-        }
+        },
     )
 
 
@@ -79,14 +101,18 @@ else:
 class QueryRequest(BaseModel):
     query: str = Field(..., description="User question or recommendation query")
     limit: Optional[int] = Field(6, ge=1, le=20, description="Max context chunks to retrieve")
-    provider: Optional[str] = Field("auto", description="LLM provider name: 'auto', 'groq', or 'mistral'")
+    provider: Optional[str] = Field(
+        "auto", description="LLM provider name: 'auto', 'groq', or 'mistral'"
+    )
     model: Optional[str] = Field(None, description="Optional LLM model override")
+
 
 class QueryResponse(BaseModel):
     answer: str
     provider: str
     model: str
     retrieved_chunks: List[Dict[str, Any]]
+
 
 class HealthResponse(BaseModel):
     status: str
@@ -99,10 +125,16 @@ class HealthResponse(BaseModel):
 def get_health():
     qdrant_ok = rag.vector_store.is_available() if rag.vector_store else False
     groq_ok = rag.llm_providers.get("groq").is_available() if "groq" in rag.llm_providers else False
-    mistral_ok = rag.llm_providers.get("mistral").is_available() if "mistral" in rag.llm_providers else False
-    
-    overall_status = "healthy" if qdrant_ok and (groq_ok or mistral_ok or settings.ENVIRONMENT == "testing") else "degraded"
-    
+    mistral_ok = (
+        rag.llm_providers.get("mistral").is_available() if "mistral" in rag.llm_providers else False
+    )
+
+    overall_status = (
+        "healthy"
+        if qdrant_ok and (groq_ok or mistral_ok or settings.ENVIRONMENT == "testing")
+        else "degraded"
+    )
+
     return HealthResponse(
         status=overall_status,
         version=settings.VERSION,
@@ -110,54 +142,58 @@ def get_health():
         services={
             "qdrant": "available" if qdrant_ok else "unavailable",
             "groq": "configured" if groq_ok else "unconfigured",
-            "mistral": "configured" if mistral_ok else "unconfigured"
-        }
+            "mistral": "configured" if mistral_ok else "unconfigured",
+        },
     )
 
 
 @app.post("/query", response_model=QueryResponse)
 def query_rag(req: QueryRequest):
     if not req.query or not req.query.strip():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query string cannot be empty or whitespace.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query string cannot be empty or whitespace.",
+        )
     try:
         res = rag.answer_question(
-            query=req.query,
-            limit=req.limit or 6,
-            provider=req.provider or "auto",
-            model=req.model
+            query=req.query, limit=req.limit or 6, provider=req.provider or "auto", model=req.model
         )
         return QueryResponse(
             answer=res["answer"],
             provider=res["provider"],
             model=res["model"],
-            retrieved_chunks=res["retrieved_chunks"]
+            retrieved_chunks=res["retrieved_chunks"],
         )
     except ValueError as ve:
         logger.warning(f"Bad request in /query: {ve}")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     except Exception as e:
         logger.exception(f"Internal error processing query: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="An internal error occurred while processing the RAG query.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal error occurred while processing the RAG query.",
+        )
 
 
 from fastapi.responses import StreamingResponse
 
+
 @app.post("/query/stream")
 def query_rag_stream(req: QueryRequest):
     if not req.query or not req.query.strip():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query string cannot be empty or whitespace.")
-    
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query string cannot be empty or whitespace.",
+        )
+
     def event_generator():
         res = rag.answer_question(
-            query=req.query,
-            limit=req.limit or 6,
-            provider=req.provider or "auto",
-            model=req.model
+            query=req.query, limit=req.limit or 6, provider=req.provider or "auto", model=req.model
         )
         answer = res["answer"]
         chunk_size = 20
         for i in range(0, len(answer), chunk_size):
-            token = answer[i:i+chunk_size]
+            token = answer[i : i + chunk_size]
             yield f"data: {json.dumps({'token': token})}\n\n"
         yield "data: [DONE]\n\n"
 
@@ -190,27 +226,32 @@ def get_courses():
         result = []
         for c in data.get("courses", []):
             info = c.get("course", {})
-            result.append({
-                "code": info.get("code"),
-                "name": info.get("name"),
-                "instructor": info.get("instructor"),
-                "credits": info.get("credits"),
-                "semester": info.get("semester"),
-                "year": info.get("year"),
-                "prerequisites": c.get("prerequisites", []),
-                "description": c.get("description", "")
-            })
+            result.append(
+                {
+                    "code": info.get("code"),
+                    "name": info.get("name"),
+                    "instructor": info.get("instructor"),
+                    "credits": info.get("credits"),
+                    "semester": info.get("semester"),
+                    "year": info.get("year"),
+                    "prerequisites": c.get("prerequisites", []),
+                    "description": c.get("description", ""),
+                }
+            )
         return result
     except Exception as e:
         logger.exception(f"Failed to read courses: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error loading courses catalog.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error loading courses catalog.",
+        )
 
 
 @app.get("/courses/{code}")
 def get_course_detail(code: str):
     courses_path = os.path.join(base_dir, "courses.json")
     reviews_path = os.path.join(base_dir, "course_reviews.json")
-    
+
     course_detail = None
     if os.path.exists(courses_path):
         try:
@@ -222,10 +263,12 @@ def get_course_detail(code: str):
                     break
         except Exception as e:
             logger.exception(f"Error reading course detail for {code}: {e}")
-            
+
     if not course_detail:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Course '{code}' not found")
-        
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Course '{code}' not found"
+        )
+
     associated_reviews = []
     if os.path.exists(reviews_path):
         try:
@@ -237,11 +280,8 @@ def get_course_detail(code: str):
                     associated_reviews.append(r)
         except Exception as e:
             logger.exception(f"Error loading course reviews for {code}: {e}")
-                
-    return {
-        "course": course_detail,
-        "reviews": associated_reviews
-    }
+
+    return {"course": course_detail, "reviews": associated_reviews}
 
 
 @app.get("/stats")
@@ -264,8 +304,12 @@ def get_stats():
             pass
 
     qdrant_avail = rag.vector_store.is_available() if rag.vector_store else False
-    mistral_avail = rag.llm_providers.get("mistral").is_available() if "mistral" in rag.llm_providers else False
-    groq_avail = rag.llm_providers.get("groq").is_available() if "groq" in rag.llm_providers else False
+    mistral_avail = (
+        rag.llm_providers.get("mistral").is_available() if "mistral" in rag.llm_providers else False
+    )
+    groq_avail = (
+        rag.llm_providers.get("groq").is_available() if "groq" in rag.llm_providers else False
+    )
 
     return {
         "status": "online",
@@ -274,9 +318,11 @@ def get_stats():
         "qdrant_url": settings.QDRANT_URL or "http://localhost:6333",
         "qdrant_available": qdrant_avail,
         "mistral_available": mistral_avail,
-        "groq_available": groq_avail
+        "groq_available": groq_avail,
     }
+
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=True)
