@@ -66,6 +66,52 @@ class CourseRAGSystem:
             return ""
         return re.sub(r"[^a-z0-9]", "", str(s).lower())
 
+    def _resolve_single_course(
+        self,
+        code: Optional[str],
+        name: Optional[str],
+        aliases: List[str],
+        course_by_code: Dict[str, Dict],
+        course_by_name: Dict[str, Dict],
+        all_codes_cleaned: List[tuple],
+    ) -> Optional[Dict]:
+        """Helper to resolve a single review to a course object using tiered matching logic."""
+        ccode = self.clean_string(code) if code else ""
+        cname = self.clean_string(name) if name else ""
+
+        # 1. Direct code match
+        if ccode and ccode in course_by_code:
+            return course_by_code[ccode]
+
+        # 2. Substring/token code match
+        if ccode:
+            for clean_c, _, c_obj in all_codes_cleaned:
+                if ccode in clean_c or clean_c in ccode:
+                    return c_obj
+
+        # 3. Direct name match
+        if cname and cname in course_by_name:
+            return course_by_name[cname]
+
+        # 4. Alias match
+        for alias in aliases:
+            calias = self.clean_string(alias)
+            if calias in course_by_code:
+                return course_by_code[calias]
+            for clean_c, _, c_obj in all_codes_cleaned:
+                if calias in clean_c or clean_c in calias:
+                    return c_obj
+            if calias in course_by_name:
+                return course_by_name[calias]
+
+        # 5. Fuzzy/substring name match
+        if cname:
+            for course_clean_name, c_obj in course_by_name.items():
+                if cname in course_clean_name or course_clean_name in cname:
+                    return c_obj
+
+        return None
+
     def _match_reviews_to_courses(self, courses: List[Dict], reviews: List[Dict]) -> List[Dict]:
         logger.info("Matching reviews to course catalog...")
         course_by_code = {}
@@ -94,50 +140,9 @@ class CourseRAGSystem:
             name = c_info.get("name")
             aliases = c_info.get("aliases", []) or []
 
-            resolved_course = None
-
-            # 1. Direct code match
-            if code:
-                ccode = self.clean_string(code)
-                if ccode in course_by_code:
-                    resolved_course = course_by_code[ccode]
-
-            # 2. Substring/token match
-            if not resolved_course and code:
-                ccode = self.clean_string(code)
-                for clean_c, orig_c, c_obj in all_codes_cleaned:
-                    if ccode in clean_c or clean_c in ccode:
-                        resolved_course = c_obj
-                        break
-
-            # 3. Direct name match
-            if not resolved_course and name:
-                cname = self.clean_string(name)
-                if cname in course_by_name:
-                    resolved_course = course_by_name[cname]
-
-            # 4. Alias match
-            if not resolved_course:
-                for alias in aliases:
-                    calias = self.clean_string(alias)
-                    if calias in course_by_code:
-                        resolved_course = course_by_code[calias]
-                        break
-                    for clean_c, orig_c, c_obj in all_codes_cleaned:
-                        if calias in clean_c or clean_c in calias:
-                            resolved_course = c_obj
-                            break
-                    if calias in course_by_name:
-                        resolved_course = course_by_name[calias]
-                        break
-
-            # 5. Fuzzy/substring name match
-            if not resolved_course and name:
-                cname = self.clean_string(name)
-                for course_clean_name, c_obj in course_by_name.items():
-                    if cname in course_clean_name or course_clean_name in cname:
-                        resolved_course = c_obj
-                        break
+            resolved_course = self._resolve_single_course(
+                code, name, aliases, course_by_code, course_by_name, all_codes_cleaned
+            )
 
             r_copy = r.copy()
             if resolved_course:
