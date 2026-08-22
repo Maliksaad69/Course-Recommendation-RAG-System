@@ -7,6 +7,8 @@ import './App.css';
 
 import { API_BASE_URL } from './config';
 
+import ErrorBoundary from './components/ErrorBoundary';
+
 function App() {
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'catalog' | 'stats'
   const [selectedProvider, setSelectedProvider] = useState('auto');
@@ -41,32 +43,34 @@ function App() {
   }, []);
 
   return (
-    <div className="app-main-layout">
-      {/* Top Navbar */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        stats={stats}
-        selectedProvider={selectedProvider}
-        setSelectedProvider={setSelectedProvider}
-      />
+    <ErrorBoundary>
+      <div className="app-main-layout">
+        {/* Top Navbar */}
+        <Navbar
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          stats={stats}
+          selectedProvider={selectedProvider}
+          setSelectedProvider={setSelectedProvider}
+        />
 
-      {/* Main Content Area */}
-      <main className="app-content-body">
-        {activeTab === 'chat' && (
-          <ChatInterface
-            selectedProvider={selectedProvider}
-            setSelectedProvider={setSelectedProvider}
-          />
-        )}
+        {/* Main Content Area */}
+        <main className="app-content-body">
+          {activeTab === 'chat' && (
+            <ChatInterface
+              selectedProvider={selectedProvider}
+              setSelectedProvider={setSelectedProvider}
+            />
+          )}
 
-        {activeTab === 'catalog' && <CourseCatalog />}
+          {activeTab === 'catalog' && <CourseCatalog />}
 
-        {activeTab === 'stats' && (
-          <BackendStats stats={stats} refreshStats={fetchStats} />
-        )}
-      </main>
-    </div>
+          {activeTab === 'stats' && (
+            <BackendStats stats={stats} refreshStats={fetchStats} />
+          )}
+        </main>
+      </div>
+    </ErrorBoundary>
   );
 }
 
