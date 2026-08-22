@@ -70,3 +70,15 @@ def test_post_query_caching(test_client):
     res2 = test_client.post("/query", json=payload)
     assert res2.status_code == 200
     assert res1.json() == res2.json()
+
+
+def test_internal_error_handling(test_client):
+    payload = {"query": "trigger_500_error_test"}
+    from unittest.mock import patch
+
+    with patch("api.rag.answer_question", side_effect=Exception("Database connection timeout")):
+        response = test_client.post("/query", json=payload)
+        assert response.status_code == 500
+        data = response.json()
+        assert "detail" in data
+        assert data["detail"] == "An internal error occurred while processing the RAG query."

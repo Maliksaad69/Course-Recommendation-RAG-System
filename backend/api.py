@@ -29,6 +29,19 @@ structlog.configure(
 )
 logger = structlog.get_logger("rag_api")
 
+# Initialize Sentry Error Tracking if DSN is provided
+if settings.SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+    sentry_sdk.init(
+        dsn=settings.SENTRY_DSN,
+        environment=settings.ENVIRONMENT,
+        traces_sample_rate=1.0,
+        integrations=[FastApiIntegration()],
+    )
+    logger.info("Sentry error tracking initialized successfully.")
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Backend API providing semantic search and LLM-powered recommendations for course syllabi and student reviews at NASTP.",
