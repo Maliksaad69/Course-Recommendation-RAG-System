@@ -130,7 +130,7 @@ class QdrantVectorStore(BaseVectorStore):
                 FieldCondition(key="course_code", match=MatchValue(value=course_code))
             )
 
-        qdrant_filter = Filter(must=filter_conditions) if filter_conditions else None
+        qdrant_filter = Filter(must=filter_conditions) if filter_conditions else None  # type: ignore[arg-type]
 
         results = self.client.query_points(
             collection_name=collection_name,
@@ -141,11 +141,12 @@ class QdrantVectorStore(BaseVectorStore):
 
         formatted = []
         for point in results.points:
+            payload = point.payload or {}
             formatted.append(
                 {
                     "score": point.score,
-                    "payload": point.payload,
-                    "text": point.payload.get("text", ""),
+                    "payload": payload,
+                    "text": payload.get("text", ""),
                 }
             )
         return formatted
@@ -205,7 +206,7 @@ class GroqLLMProvider(BaseLLMProvider):
             temperature=0.2,
             max_tokens=2048,
         )
-        return completion.choices[0].message.content
+        return completion.choices[0].message.content or ""
 
 
 class MistralLLMProvider(BaseLLMProvider):
@@ -213,9 +214,14 @@ class MistralLLMProvider(BaseLLMProvider):
         self.api_key = api_key or os.getenv("MISTRAL_API_KEY")
         self.client = None
         if self.api_key:
-            from mistralai.client import Mistral
+            try:
+                from mistralai import Mistral  # type: ignore[attr-defined]
 
-            self.client = Mistral(api_key=self.api_key)
+                self.client = Mistral(api_key=self.api_key)
+            except ImportError:
+                from mistralai.client import Mistral  # type: ignore[attr-defined,no-redef]
+
+                self.client = Mistral(api_key=self.api_key)
 
     @property
     def name(self) -> str:
@@ -229,7 +235,7 @@ class MistralLLMProvider(BaseLLMProvider):
             raise ValueError("Mistral API key is missing or invalid.")
         model_name = model or "codestral-2508"
         completion = self.client.chat.complete(
-            messages=[
+            messages=[  # type: ignore[arg-type]
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
@@ -237,7 +243,7 @@ class MistralLLMProvider(BaseLLMProvider):
             temperature=0.2,
             max_tokens=2048,
         )
-        return completion.choices[0].message.content
+        return str(completion.choices[0].message.content or "")
 
 
 # --- Testing / Mock Implementations ---

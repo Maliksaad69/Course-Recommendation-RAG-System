@@ -70,7 +70,15 @@ app.add_middleware(
 import time
 import uuid
 
-from fastapi import Request
+from fastapi import Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+
+HTTP_REQUESTS_TOTAL = Counter(
+    "http_requests_total", "Total HTTP requests count", ["method", "endpoint", "status_code"]
+)
+HTTP_REQUEST_DURATION_SECONDS = Histogram(
+    "http_request_duration_seconds", "HTTP request duration in seconds", ["method", "endpoint"]
+)
 
 
 @app.middleware("http")
@@ -79,13 +87,22 @@ async def add_request_context_and_logging(request: Request, call_next):
     start_time = time.time()
 
     response = await call_next(request)
-    duration_ms = round((time.time() - start_time) * 1000, 2)
+    duration_s = time.time() - start_time
+    duration_ms = round(duration_s * 1000, 2)
+
+    endpoint = request.url.path
+    HTTP_REQUESTS_TOTAL.labels(
+        method=request.method, endpoint=endpoint, status_code=response.status_code
+    ).inc()
+    HTTP_REQUEST_DURATION_SECONDS.labels(method=request.method, endpoint=endpoint).observe(
+        duration_s
+    )
 
     logger.info(
         "http_request",
         request_id=request_id,
         method=request.method,
-        endpoint=request.url.path,
+        endpoint=endpoint,
         status_code=response.status_code,
         duration_ms=duration_ms,
     )
@@ -173,6 +190,11 @@ def get_health():
             "mistral": "configured" if mistral_ok else "unconfigured",
         },
     )
+
+
+@app.get("/metrics")
+def get_metrics():
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 # --- Authentication & User Management Endpoints ---

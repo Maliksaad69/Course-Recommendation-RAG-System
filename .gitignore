@@ -27,5 +27,12 @@ dist/
 build/
 .oxlintcache
 
+# Testing & Coverage
+.coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
 # System
 .DS_Store
