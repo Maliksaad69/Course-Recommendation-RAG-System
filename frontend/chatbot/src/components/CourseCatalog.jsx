@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, BookOpen, User, Award, Layers, ChevronRight, Filter } from 'lucide-react';
 import CourseDetailModal from './CourseDetailModal';
+import { API_BASE_URL } from '../config';
 
 const CourseCatalog = () => {
   const [courses, setCourses] = useState([]);
@@ -9,7 +10,7 @@ const CourseCatalog = () => {
   const [selectedCourseCode, setSelectedCourseCode] = useState(null);
 
   useEffect(() => {
-    fetch('http://localhost:8000/courses')
+    fetch(`${API_BASE_URL}/courses`)
       .then((res) => res.json())
       .then((data) => {
         setCourses(data || []);

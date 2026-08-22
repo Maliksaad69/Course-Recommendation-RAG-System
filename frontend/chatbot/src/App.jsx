@@ -5,6 +5,8 @@ import CourseCatalog from './components/CourseCatalog';
 import BackendStats from './components/BackendStats';
 import './App.css';
 
+import { API_BASE_URL } from './config';
+
 function App() {
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'catalog' | 'stats'
   const [selectedProvider, setSelectedProvider] = useState('auto');
@@ -18,7 +20,7 @@ function App() {
   });
 
   const fetchStats = () => {
-    fetch('http://localhost:8000/stats')
+    fetch(`${API_BASE_URL}/stats`)
       .then((res) => {
         if (!res.ok) throw new Error('API server unreachable');
         return res.json();

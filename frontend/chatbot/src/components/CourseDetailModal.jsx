@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, BookOpen, User, Calendar, Award, CheckCircle, FileText, Star, MessageSquare } from 'lucide-react';
 
+import { API_BASE_URL } from '../config';
+
 const CourseDetailModal = ({ courseCode, onClose }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -9,7 +11,7 @@ const CourseDetailModal = ({ courseCode, onClose }) => {
   useEffect(() => {
     if (!courseCode) return;
     setLoading(true);
-    fetch(`http://localhost:8000/courses/${courseCode}`)
+    fetch(`${API_BASE_URL}/courses/${courseCode}`)
       .then((res) => {
         if (!res.ok) throw new Error('Failed to fetch course details');
         return res.json();
