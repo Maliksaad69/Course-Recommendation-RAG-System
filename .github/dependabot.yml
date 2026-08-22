@@ -1,0 +1,29 @@
+# Dependabot configuration for automated dependency updates
+version: 2
+updates:
+  # Maintain Python backend dependencies (requirements.txt and pyproject.toml)
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+    open-pull-requests-limit: 5
+
+  # Maintain React frontend npm dependencies
+  - package-ecosystem: "npm"
+    directory: "/frontend/chatbot"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:30"
+    open-pull-requests-limit: 5
+
+  # Maintain GitHub Actions workflow actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+    open-pull-requests-limit: 5
