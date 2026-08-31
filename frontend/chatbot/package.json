@@ -27,7 +27,7 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "happy-dom": "^20.11.6",
     "jsdom": "^30.0.1",
-    "oxlint": "^1.75.0",
+    "oxlint": "^1.80.0",
     "vite": "^8.2.0",
     "vitest": "^4.1.11"
   }
